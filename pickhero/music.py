@@ -51,6 +51,9 @@ PIECES = (Piece("night_drive", 72, "rock"), Piece("sunday_blues", 72, "blues"),
           Piece("little_journey", 68, "melody"),
           Piece("evening_walk", 80, "groove", (0, 4, 8)),
           Piece("canon", 72, "groove", known=True),
+          # The score's own tempo, quarter = 55. At the short Canon's 72 the
+          # eighths and sixteenths ran about a third faster than the score.
+          Piece("canon_full", 55, "groove", known=True),
           Piece("saints", 96, "melody", known=True),
           Piece("boogie", 84, "blues", known=True),
           Piece("mountain_king", 76, "melody", known=True))
@@ -162,6 +165,45 @@ def _patterns(slug, version):
                   [(13, 4), (12, 4), (10, 4), (8, 4)],         # F E D C
                   [(6, 4), (5, 4), (6, 4), (3, 4)]]            # Bb A Bb G
         return [list(bar) for bar in ground + ground + violin + ground] + [[(13, 1)]]
+    if slug == "canon_full":
+        # The whole Canon, bar for bar: the cello's 28 rounds and its last
+        # note. Where the first violin's line can be sung and lies in the
+        # first three frets, the player takes it up; where it runs in
+        # sixteenths or climbs out of reach, the player stays the cello.
+        # Source: the Mutopia Project's edition of the original, "Canon per
+        # 3 Violini e Basso" (typeset by Michael Fischer v. Mollard, CC BY
+        # 4.0). Key and octaves as in "canon": the violin three octaves
+        # down, D to F. Round n holds the violin's bars 2n-3 and 2n-2.
+        ground = [[(13, 4), (8, 4), (10, 4), (5, 4)],          # F C D A
+                  [(6, 4), (1, 4), (6, 4), (8, 4)]]            # Bb F Bb C
+        violin = {
+            2: [[(17, 4), (15, 4), (13, 4), (12, 4)],          # A G F E
+                [(10, 4), (8, 4), (10, 4), (12, 4)]],          # D C D E
+            3: [[(13, 4), (12, 4), (10, 4), (8, 4)],           # F E D C
+                [(6, 4), (5, 4), (6, 4), (3, 4)]],             # Bb A Bb G
+            # The eighths everybody knows. The score dips to a D below the
+            # lowest string here, the one note taken up an octave.
+            4: [[(1, 8), (5, 8), (8, 8), (6, 8), (5, 8), (1, 8), (5, 8), (3, 8)],
+                [(1, 8), (10, 8), (1, 8), (8, 8), (6, 8), (10, 8), (8, 8), (6, 8)]],
+            # Short notes on the beat ...
+            12: [[(13, 8), (None, 8), (12, 8), (None, 8), (10, 8), (None, 8), (13, 8), (None, 8)],
+                 [(1, 8), (None, 8), (1, 8), (None, 8), (1, 8), (None, 8), (3, 8), (None, 8)]],
+            # ... and then between the beats.
+            13: [[(None, 8), (8, 8), (None, 8), (8, 8), (None, 8), (5, 8), (None, 8), (8, 8)],
+                 [(None, 8), (6, 8), (None, 8), (5, 8), (None, 8), (6, 8), (None, 8), (15, 8)]],
+            # Dotted notes, each written as the note and a rest.
+            20: [[(8, 4), (None, 8), (8, 8), (1, 4), (None, 8), (8, 8)],
+                 [(6, 4), (8, 4), (6, 8), (1, 8), (1, 8), (None, 16), (0, 16)]],
+            21: [[(1, 8), (13, 8), (12, 4), (10, 4), (8, 4)],
+                 [(1, 8), (None, 16), (3, 16), (5, 4), (10, 4), (3, 8), (None, 16), (3, 16)]],
+            # Two notes tied across the beat: struck once, held through the
+            # rest that stands for the tie.
+            24: [[(13, 8), (13, 4), (12, 4), (10, 4), (8, 8)],
+                 [(None, 8), (6, 4), (5, 8), (None, 8), (None, 16), (3, 16), (3, 4)]],
+        }
+        taken = {2, 3, 12} if version == "start" else set(violin)
+        rounds = [violin[n] if n in taken else ground for n in range(1, 29)]
+        return [list(bar) for pair in rounds for bar in pair] + [[(13, 4), (None, 4), (None, 2)]]
     if slug == "saints":
         # C major: C2=8 D2=10 E2=12 F2=13 G2=15. The source is in 2/4.
         if version == "start":

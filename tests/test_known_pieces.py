@@ -3,7 +3,8 @@
 The oracle for each melody is its published source, copied here in the
 source's own key and spelling: Pachelbel's Canon from the LilyPond score in
 Wikipedia's article (D major: the cello's ground and the first violin's
-entry), When the Saints from the ABC score in the
+entry) and, for the complete Canon, the Mutopia Project's edition of the
+original, When the Saints from the ABC score in the
 German article (C major), the Mountain King theme from the first score
 excerpt in Wikipedia's article (B minor). The test transposes the source, not
 the other way round, so a wrong note in music.py cannot be "fixed" by quietly
@@ -22,10 +23,15 @@ from pickhero.music import PIECES, VERSIONS, build_music, music_song
 # Named here, not derived from Piece.known: a list built from the flag would
 # quietly shrink if the flag were lost, and every test below would pass by
 # testing less.
-KNOWN_SLUGS = ("canon", "saints", "boogie", "mountain_king")
+KNOWN_SLUGS = ("canon", "canon_full", "saints", "boogie", "mountain_king")
 KNOWN = [p for p in PIECES if p.slug in KNOWN_SLUGS]
 PITCH = {"C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4, "E#": 5, "F": 5, "F#": 6,
          "G": 7, "G#": 8, "A": 9, "A#": 10, "B": 11}
+
+
+def midi(names):
+    """Scientific pitch names, C4 = 60."""
+    return [PITCH[name[:-1]] + 12 * (int(name[-1]) + 1) for name in names.split()]
 
 
 def piece(slug):
@@ -55,6 +61,24 @@ def classes(names, shift):
 CANON_GROUND_IN_D = "D A B F#  G D G A"
 CANON_VIOLIN_IN_D = "F# E D C#  B A B C#  D C# B A  G F# G E"
 CANON_GROUND_STEPS = (-5, 2, -5, 1, -5, 5, 2)
+
+# The complete Canon: the cello's ground in every round, and the first
+# violin's line in the rounds the player takes it up. Round n holds the
+# violin's bars 2n-3 and 2n-2 of the Mutopia edition (Canon per 3 Violini e
+# Basso). With octaves this time, as the score sounds, because these lines
+# leap and a note in the wrong octave would still have the right name.
+CANON_CELLO = "D3 A2 B2 F#2  G2 D2 G2 A2"
+CANON_VIOLIN_ROUNDS = {
+    2: "F#5 E5 D5 C#5  B4 A4 B4 C#5",
+    3: "D5 C#5 B4 A4  G4 F#4 G4 E4",
+    4: "D4 F#4 A4 G4 F#4 D4 F#4 E4  D4 B3 D4 A4 G4 B4 A4 G4",
+    12: "D5 C#5 B4 D5  D4 D4 D4 E4",
+    13: "A4 A4 F#4 A4  G4 F#4 G4 E5",
+    20: "A4 A4 D4 A4  G4 A4 G4 D4 D4 C#4",
+    21: "D4 D5 C#5 B4 A4  D4 E4 F#4 B4 E4 E4",
+    24: "D5 D5 C#5 B4 A4  G4 F#4 E4 E4",
+}
+CANON_FULL_TAKES = {"start": {2, 3, 12}, "groove": set(CANON_VIOLIN_ROUNDS)}
 SAINTS_IN_C = ("C E F G  C E F G  C E F G E C E D  "
                "E E D C  E G G F  E F G E C D C")
 MOUNTAIN_KING_IN_B_MINOR = ("B C# D E F# D F#  E# C# E# E C E  "
@@ -70,7 +94,8 @@ def test_the_canon_is_pachelbels_ground_and_first_violin():
     assert [p % 12 for _, p in struck("canon", "groove")] == ground * 2 + violin + ground + home
 
 
-def test_the_canon_ground_keeps_the_cellos_shape_on_every_instrument():
+@pytest.mark.parametrize("slug", ["canon", "canon_full"])
+def test_the_canon_ground_keeps_the_cellos_shape_on_every_instrument(slug):
     """Every leap a fourth, as the cello plays it: no note in another octave.
 
     In D or C one note of the ground would have to jump an octave to fit the
@@ -79,9 +104,45 @@ def test_the_canon_ground_keeps_the_cellos_shape_on_every_instrument():
     """
     for instrument in (BASS_UKULELE, GUITAR, BASS_GUITAR):
         for version in VERSIONS:
-            pitches = [p for _, p in struck("canon", version, instrument)][:8]
+            pitches = [p for _, p in struck(slug, version, instrument)][:8]
             steps = tuple(b - a for a, b in zip(pitches, pitches[1:]))
             assert steps == CANON_GROUND_STEPS, (instrument.key, version)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_the_complete_canon_is_the_score_round_by_round(version):
+    """All 28 rounds and the last note, each one the cello or the violin.
+
+    Same transposition as the short Canon: the cello a major sixth down
+    (D3 -> F2), the violin three octaves down and a minor third up
+    (F#5 -> A2). One violin note lies below the lowest string; it alone is
+    taken up an octave, and the count below says so.
+    """
+    lowest = min(BASS_UKULELE.tuning.values())
+    notes = struck("canon_full", version)
+    ground = [p - 9 for p in midi(CANON_CELLO)]
+    folded = 0
+    for n in range(1, 29):
+        played = [p for beat, p in notes if 8 * (n - 1) <= beat < 8 * n]
+        if n not in CANON_FULL_TAKES[version]:
+            assert played == ground, n
+            continue
+        score = [p - 33 for p in midi(CANON_VIOLIN_ROUNDS[n])]
+        folded += sum(p < lowest for p in score)
+        assert played == [p + 12 if p < lowest else p for p in score], n
+    assert [p for beat, p in notes if beat >= 8 * 28] == [ground[0]]
+    assert len(build_music(piece("canon_full"), version, BASS_UKULELE).bars) == 57
+    assert folded == (1 if 4 in CANON_FULL_TAKES[version] else 0)
+
+
+def test_the_complete_canon_strikes_dots_and_ties_where_the_score_does():
+    """Round 20: a4. a8 d4. a8 | g4 a g8 d d8. c#16 -- round 24: d8 d4 c# b
+    a8~ | a g4 f#8~ f#8. e16 e4. A tied note is struck once and not again."""
+    notes = struck("canon_full", "groove")
+    def onsets(n):
+        return [beat - 8 * (n - 1) for beat, _ in notes if 8 * (n - 1) <= beat < 8 * n]
+    assert onsets(20) == [0, 1.5, 2, 3.5, 4, 5, 6, 6.5, 7, 7.75]
+    assert onsets(24) == [0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.75, 7]
 
 
 def test_the_canon_start_is_its_ground_at_half_speed():
