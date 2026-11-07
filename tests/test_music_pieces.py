@@ -309,6 +309,41 @@ def test_complete_music_can_continue_through_all_versions_without_certifying_goa
     assert app._state == 'menu' and app._menu.catalogue.category == 'music'
 
 
+def test_starting_a_piece_again_keeps_the_tempo_chosen_for_it(tmp_path):
+    """Slowed to 50 %, back to the library, started again: still 50 %.
+
+    It starts clean otherwise -- from the top, without the loop it was left
+    with -- and a piece the player never slowed starts at its written tempo.
+    """
+    app = App(Config(instrument='bass_ukulele', songs_dir=str(tmp_path)))
+    app._songs_dir = tmp_path
+    app._open_lessons()
+    slowed = tmp_path/MUSIC_DIRNAME/PIECES[0].filename('start')
+    untouched = tmp_path/MUSIC_DIRNAME/PIECES[1].filename('start')
+
+    def start(path):
+        app._menu.focus_path(path)
+        app._handle_menu_event(key(pygame.K_RETURN))
+        return app._playing_screen
+
+    screen = start(slowed)
+    screen.set_tempo_factor(.5)
+    screen._loop_start_ms, screen._loop_end_ms = 0.0, screen._timeline.measures[1].end_ms
+    screen._loop_enabled = True
+    screen.seek(screen._timeline.measures[1].start_ms)
+    screen.save_practice_state()
+    app._handle_playing_event(key(pygame.K_ESCAPE))
+    assert app._playing_screen is None
+
+    again = start(slowed)
+    assert again._tempo_factor == .5
+    assert not again._loop_enabled and not again._wait_mode
+    assert again._playback_ms < again._timeline.measures[1].start_ms
+    app._handle_playing_event(key(pygame.K_ESCAPE))
+
+    assert start(untouched)._tempo_factor == 1.0
+
+
 def test_unknown_path_never_acquires_a_music_next_step(tmp_path):
     path = tmp_path/'My songs'/PIECES[0].filename('start')
     assert music_for_path(path) is None and next_lesson_practice(path, BASS_UKULELE) is None

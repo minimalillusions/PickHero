@@ -644,6 +644,14 @@ class App:
         if resume is not None:
             self._playing_screen.restore_practice_state(resume)
         elif prepared_state is not None:
+            from pickhero.music import music_for_path
+            saved = self._progress.get_session(key) if music_for_path(path) else None
+            if saved and "tempo_factor" in saved:
+                # A piece of music starts clean -- from the top, without a
+                # loop or wait mode -- but at the tempo the player last chose
+                # for it. Starting it again used to put a slowed piece back to
+                # 100 %. Lessons keep the tempo each of their steps sets.
+                prepared_state = dict(prepared_state, tempo_factor=saved["tempo_factor"])
             self._playing_screen.restore_practice_state(prepared_state)
         self._lesson_return = practice
         if self._recording_requested:
