@@ -22,6 +22,9 @@ from pickhero.validation import integer, number, text
 
 PROGRESS_FILE = CONFIG_DIR / "progress.json"
 MAX_SAVED_PASSAGES = 32
+# A chosen file tempo between 20 and 300 BPM, from a written one between 1
+# and 1000 (file_tempo, import_safety), is a factor within these bounds.
+TEMPO_SCALE_MIN, TEMPO_SCALE_MAX = 0.02, 300.0
 MAX_PROGRESS_BYTES = jsonfile.MAX_JSON_BYTES
 
 
@@ -64,6 +67,10 @@ class SongRecord:
     passages_changed_at: str = ""
     section_result_count: int = 0
     advice_offers: list[dict] = field(default_factory=list)
+    # The tempo the player chose for their own file, as a factor of its
+    # written tempo (see file_tempo). Every time kept above is in this
+    # tempo's milliseconds.
+    tempo_scale: float = 1.0
 
 
 class ProgressTracker:
@@ -235,6 +242,44 @@ class ProgressTracker:
             record.advice_offers = record.advice_offers[-32:]
             self._save()
         return advice
+
+    def tempo_scale(self, key: str) -> float:
+        record = self._data.get(key)
+        return record.tempo_scale if record else 1.0
+
+    def set_tempo_scale(self, key: str, scale: float) -> bool:
+        """Choose the tempo of a player's own score, as a factor of its own.
+
+        Everything kept for this score in milliseconds -- the resume point,
+        saved passages, passage results and the advice offered on them --
+        is moved with it, so each still points at the same bars. Results
+        stay comparable with each other because all of them move alike.
+        """
+        if not key or not number(scale, TEMPO_SCALE_MIN, TEMPO_SCALE_MAX):
+            return False
+        record = self._data.get(key)
+        old = record.tempo_scale if record else 1.0
+        if scale == old:
+            return True
+        before = copy.deepcopy(record)
+        record = self._data.setdefault(key, SongRecord())
+        ratio = old / scale
+        from pickhero.practice_advice import validated_offer
+        record.practice_state = validate_session(_retimed(record.practice_state, ratio))
+        record.saved_passages = [dict(item, state=state) for item in record.saved_passages
+                                 if (state := _passage_state(_retimed(item["state"], ratio)))]
+        record.section_attempts = [entry for raw in record.section_attempts
+                                   if (entry := _validated_section(_retimed(raw, ratio))) is not None]
+        record.advice_offers = [offer for raw in record.advice_offers
+                                if (offer := validated_offer(_retimed(raw, ratio))) is not None]
+        record.tempo_scale = scale
+        if not self._save():
+            if before is None:
+                self._data.pop(key, None)
+            else:
+                self._data[key] = before
+            return False
+        return True
 
     def saved_passages(self, key: str) -> list[dict]:
         record = self._data.get(key)
@@ -563,12 +608,24 @@ def _validated_record(raw: dict) -> SongRecord:
             record.passages_changed_at = stamp
         except ValueError:
             pass
+    if number(raw.get("tempo_scale"), TEMPO_SCALE_MIN, TEMPO_SCALE_MAX):
+        record.tempo_scale = raw["tempo_scale"]
     from pickhero.practice_advice import validated_offer
     entries = raw.get("advice_offers")
     if isinstance(entries, list):
         record.advice_offers = [item for raw_offer in entries[-32:]
                                if (item := validated_offer(raw_offer)) is not None]
     return record
+
+
+def _retimed(entry: dict, ratio: float) -> dict:
+    """A copy with every millisecond field multiplied by `ratio`."""
+    out = dict(entry)
+    for name in ("position_ms", "loop_start_ms", "loop_end_ms", "start_ms", "end_ms"):
+        value = out.get(name)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            out[name] = value * ratio
+    return out
 
 
 def passage_name(value) -> str:

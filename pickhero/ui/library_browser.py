@@ -178,6 +178,9 @@ def _detail(surface, screen, page, area, *, narrow):
         items.append(("version", ""))
     if data["requirements"]:
         items.append(("requirements", data["requirements"]))
+    tempo = screen._file_tempo(song)
+    if tempo is not None:
+        items.append(("tempo", tempo))
     record = screen._record_for(song)
     status = t("browse.unplayed") if not record or not record.attempts else t(
         "music.history", attempts=record.attempts, accuracy=round(record.best_accuracy))
@@ -194,7 +197,7 @@ def _detail(surface, screen, page, area, *, narrow):
              "status": 14, "description": 16, "instruction": 15}
     measured = []
     for kind, value in items:
-        height = (36 if kind in ("version", "steps", "expand") else
+        height = (36 if kind in ("version", "tempo", "steps", "expand") else
                   paragraph_height(value, width-18, size=sizes[kind]))
         measured.append((kind, value, height))
     cat.detail_maximum = max(0, sum(h+12 for _, _, h in measured)-body.height)
@@ -212,6 +215,16 @@ def _detail(surface, screen, page, area, *, narrow):
                 rect = pygame.Rect(x+i*((width-26)//2+8), y, (width-26)//2, height)
                 _button(surface, page, f"version.{version}", t(f"music.version.{version}"), rect,
                         selected=version == data["version"])
+        elif kind == "tempo":
+            # A player's own file: the tempo 100 % stands for, chosen here.
+            chosen, written = value
+            side = min(44, max(28, (width-18)//5))
+            _button(surface, page, "tempo.down", "\u2212", (x, y, side, height))
+            _button(surface, page, "tempo.up", "+", (x+width-18-side, y, side, height))
+            label = (t("browse.tempo", bpm=chosen) if chosen == written
+                     else t("browse.tempo_changed", bpm=chosen, original=written))
+            text(surface, label, (x+side+6, y, width-18-2*side-12, height),
+                 size=15, colour=look.ink_1, align="center")
         elif kind in ("steps", "expand"):
             name = "lesson_steps" if kind == "steps" else "instructions"
             label = t("browse.steps") if kind == "steps" else t("browse.less") if cat.expanded else t("browse.more")
@@ -222,7 +235,8 @@ def _detail(surface, screen, page, area, *, narrow):
         y += height+12
     surface.set_clip(old_clip)
     # Clip action hits as well as pixels: hidden content must not activate.
-    for name in ("version.start", "version.groove", "lesson_steps", "instructions"):
+    for name in ("version.start", "version.groove", "tempo.down", "tempo.up",
+                 "lesson_steps", "instructions"):
         if name in page.hit:
             page.hit[name] = [r.clip(body) for r in page.hit[name] if r.colliderect(body)]
     _rail(surface, page, body, cat.detail_scroll, cat.detail_maximum, body.height, prefix="details")

@@ -258,13 +258,46 @@ class MenuScreen:
     def _record_for(self, song: library.SongInfo):
         if self._progress is None:
             return None
+        return self._progress.get_best(self._key_for(song))
+
+    def _key_for(self, song: library.SongInfo) -> str:
         identity = (song.file, self._instrument().key, song.track_index)
         key = self._progress_keys.get(identity)
         if key is None:
             # Resolving the canonical file path can touch the filesystem.
             # Do it once per library scan, never repeatedly for each frame.
             key = self._progress_keys[identity] = song_key(*identity, content_id=song.content_id)
-        return self._progress.get_best(key)
+        return key
+
+    def _file_scale(self, song) -> float:
+        """The tempo factor chosen for a player's own file; 1.0 for anything else."""
+        if song is None or self._progress is None or self.catalogue.kind(song) != "files":
+            return 1.0
+        return self._progress.tempo_scale(self._key_for(song))
+
+    def _file_tempo(self, song):
+        """(chosen, written) BPM of a player's own file, or None if it cannot change."""
+        if (song is None or self._progress is None or not song.bpm
+                or self.catalogue.kind(song) != "files"):
+            return None
+        return round(song.bpm * self._file_scale(song)), song.bpm
+
+    def _change_file_tempo(self, direction: int) -> None:
+        """One step of the file's own tempo; a running preview follows it."""
+        from pickhero.file_tempo import stepped_bpm
+        song = self._sync_catalogue()
+        tempo = self._file_tempo(song)
+        if tempo is None:
+            return
+        chosen, written = tempo
+        bpm = stepped_bpm(chosen, direction)
+        if bpm == chosen:
+            return
+        playing = self.catalogue._player is not None
+        self.catalogue.stop()
+        self._progress.set_tempo_scale(self._key_for(song), bpm / written)
+        if playing:
+            self.catalogue.toggle_preview(song, self._instrument(), self._file_scale(song))
 
     def _bucket(self, song: library.SongInfo) -> str:
         accuracy = self._accuracy(song)
@@ -411,7 +444,10 @@ class MenuScreen:
                                        if music_for_path(row.file)[0] == piece), 0)
                 self._sync_catalogue()
         elif name == "preview":
-            self.catalogue.toggle_preview(self._sync_catalogue(), self._instrument())
+            song = self._sync_catalogue()
+            self.catalogue.toggle_preview(song, self._instrument(), self._file_scale(song))
+        elif name in ("tempo.down", "tempo.up"):
+            self._change_file_tempo(1 if name == "tempo.up" else -1)
         elif name == "details":
             self.catalogue.detail_open = True
         elif name == "details.back":
@@ -635,6 +671,11 @@ class MenuScreen:
             if event.key == pygame.K_SPACE:
                 self._catalogue_action("preview")
                 return None
+            sign = ({"+": 1, "-": -1}.get(getattr(event, "unicode", ""), 0)
+                    or {pygame.K_KP_PLUS: 1, pygame.K_KP_MINUS: -1}.get(event.key, 0))
+            if sign and self._file_tempo(self._sync_catalogue()) is not None:
+                self._change_file_tempo(sign)
+                return None
             if event.key == pygame.K_RIGHT:
                 self._catalogue_action("details")
                 return None
@@ -754,7 +795,8 @@ class MenuScreen:
                "wizard", "resume_details", "timing", "record", "setup.up", "setup.down", "lesson_steps")
 
     CATALOGUE_ACTIONS = ("category.music", "category.technique", "category.files",
-                         "version.start", "version.groove", "preview", "details", "details.back",
+                         "version.start", "version.groove", "tempo.down", "tempo.up",
+                         "preview", "details", "details.back",
                          "instructions", "filters", "details.up", "details.down", "lesson_steps")
     CATALOGUE_ACTIONS += ("filters.up", "filters.down")
 

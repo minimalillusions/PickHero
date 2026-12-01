@@ -614,6 +614,9 @@ class App:
         index = timeline.metadata.track_index
         self._progress.migrate_content_identity(path, self._config.instrument, index, content_id)
         key = song_key(path, self._config.instrument, index, content_id=content_id)
+        # A player's own file at the tempo chosen for it in the library.
+        from pickhero.file_tempo import at_scale
+        timeline, backing_track = at_scale(timeline, backing_track, self._progress.tempo_scale(key))
         if resume is not None and resume.get("song_key") != key:
             self._state = "menu"
             self._load_error = (Path(path), False)

@@ -35,6 +35,10 @@ class Catalogue:
         # and that happens in the import worker, never here.
         self._job = None
         self._job_key = self._job_instrument = None
+        self._job_scale = 1.0
+        # Decoded once per file; a preview at another tempo is built from it
+        # without asking the worker again.
+        self._file_timelines = {}
         self._file_demos = {}
 
     def kind(self, song):
@@ -114,7 +118,7 @@ class Catalogue:
         self._metadata[key] = data
         return data
 
-    def toggle_preview(self, song, instrument):
+    def toggle_preview(self, song, instrument, scale=1.0):
         if self._player or self._job is not None:
             self.stop()
             self.status = "idle"
@@ -129,8 +133,12 @@ class Catalogue:
         if data["kind"] != "files":
             return
         key = (str(song.file), song.track_index, song.content_id, instrument.key)
-        if key in self._file_demos:
-            self._play(self._file_demos[key])
+        if key in self._file_timelines:
+            demo = self._file_demo(key, scale)
+            if demo is None:
+                self.status = "failed"
+                return
+            self._play(demo)
             return
         # Hearing a file is worth the wait of a load. Reading a file from
         # elsewhere in this process is not worth the risk that made the
@@ -139,7 +147,7 @@ class Catalogue:
         self._job = ImportJob("load", song.file, instrument.key,
                               track_index=song.track_index,
                               content_id=song.content_id or None)
-        self._job_key, self._job_instrument = key, instrument
+        self._job_key, self._job_instrument, self._job_scale = key, instrument, scale
         self.status = "loading"
 
     def _finish_load(self):
@@ -151,14 +159,26 @@ class Catalogue:
             try:
                 prepared = getattr(job, "prepared_song", None)
                 timeline, _ = prepared if prepared is not None else decode_song(job.result["song"])
-                demo = build_file_demo(timeline, self._job_instrument)
+                self._file_timelines[self._job_key] = (timeline, self._job_instrument)
+                demo = self._file_demo(self._job_key, self._job_scale)
             except (ValueError, TypeError, KeyError):
                 demo = None
         if demo is None:
             self.status = "failed"
             return
-        self._file_demos[self._job_key] = demo
         self._play(demo)
+
+    def _file_demo(self, key, scale):
+        """The preview of a decoded file at the tempo chosen for it."""
+        if (key, scale) not in self._file_demos:
+            from pickhero.file_tempo import at_scale
+            timeline, instrument = self._file_timelines[key]
+            try:
+                demo = build_file_demo(at_scale(timeline, None, scale)[0], instrument)
+            except (ValueError, TypeError, KeyError):
+                return None
+            self._file_demos[key, scale] = demo
+        return self._file_demos[key, scale]
 
     def _play(self, demo):
         player = MidiPlayer(demo.track)

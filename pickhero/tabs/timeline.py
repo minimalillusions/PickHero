@@ -7,7 +7,7 @@ of NoteEvents and provides efficient range queries for the game loop.
 from __future__ import annotations
 
 import bisect
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pickhero.tabs.import_safety import (
     MAX_DURATION_MS, MAX_NOTES, MAX_WORK, finite_range, tempo,
@@ -121,6 +121,28 @@ class Timeline:
         self._beats = sorted(beats if beats is not None else self._default_beats(),
                              key=lambda b: b.timestamp_ms)
         self._beat_times = [b.timestamp_ms for b in self._beats]
+
+    def scaled(self, factor: float) -> Timeline:
+        """The same score at `factor` times its tempo.
+
+        Every time is divided by the factor -- notes, bars, beats and tempo
+        changes alike -- so what is played and where the bars fall stay as
+        written. A tempo or length the import limits refuse raises
+        ValueError, as it would for a file that claimed it.
+        """
+        finite_range(factor, 0.01, 1000, "tempo factor")
+        if factor == 1:
+            return self
+        notes = [replace(n, timestamp_ms=n.timestamp_ms / factor,
+                         duration_ms=n.duration_ms / factor) for n in self._notes]
+        measures = [replace(m, start_ms=m.start_ms / factor, end_ms=m.end_ms / factor)
+                    for m in self._measures]
+        beats = [replace(b, timestamp_ms=b.timestamp_ms / factor) for b in self._beats]
+        metadata = replace(self.metadata, tempo=self.metadata.tempo * factor,
+                           tuning=dict(self.metadata.tuning))
+        changes = [(at / factor, bpm * factor)
+                   for at, bpm in zip(self._tempo_times, self._tempos) if at > 0]
+        return Timeline(notes, metadata, measures, beats, changes)
 
     def __len__(self) -> int:
         return len(self._notes)

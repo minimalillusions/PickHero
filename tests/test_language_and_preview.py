@@ -226,7 +226,7 @@ def _detail_of(catalogue, song):
     pygame.init()
     page = Page(width=900, height=600, rows=[song], selected=0)
     screen = SimpleNamespace(catalogue=catalogue, _instrument=lambda: BASS_UKULELE,
-                             _record_for=lambda s: None)
+                             _record_for=lambda s: None, _file_tempo=lambda s: None)
     library_browser._detail(pygame.Surface((900, 600)), screen, page,
                             pygame.Rect(400, 0, 500, 600), narrow=False)
     return page
